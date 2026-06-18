@@ -1,0 +1,30 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - db_data:/app/data
+    environment:
+      - DATABASE_URL=sqlite:////app/data/data.db
+      - TERACYTE_BASE_URL=https://assignment-server-rv-866595813231.us-central1.run.app
+      - CORS_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
+      # In-process SnapshotCache/CLAHE-queue are per-worker.
+      # Keep at 1 unless you migrate cache/queue to Redis/Kafka.
+      - UVICORN_WORKERS=1
+      - TERACYTE_USERNAME=${TERACYTE_USERNAME}
+      - TERACYTE_PASSWORD=${TERACYTE_PASSWORD}
+      - PYTHONUNBUFFERED=1
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  db_data:

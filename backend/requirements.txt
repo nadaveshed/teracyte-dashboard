@@ -1,0 +1,15 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+httpx>=0.28.0
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
+sqlalchemy>=2.0.36
+alembic>=1.14.0
+greenlet>=3.0.3,<3.2
+opencv-python-headless>=4.10.0
+numpy>=1.26.0
+python-multipart>=0.0.17
+
+# dev / test
+pytest>=8.0.0
+pytest-asyncio>=1.0.0

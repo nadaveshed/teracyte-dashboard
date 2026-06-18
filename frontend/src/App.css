@@ -1,0 +1,4 @@
+/* App-level: only the mobile-blocker lives outside DashboardPage */
+.mobile-blocker {
+  display: none;
+}
