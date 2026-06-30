@@ -1,6 +1,5 @@
-"""Background CLAHE queue — producer/consumer pattern keeps CPU work off the event loop.
-At higher scale this would be backed by Redis/Kafka; asyncio.Queue suffices for single-worker deployments.
-"""
+"""Background worker queue — runs CLAHE off the event loop after new snapshots."""
+
 from __future__ import annotations
 
 import asyncio
@@ -12,16 +11,18 @@ from app.services.image_processing import apply_clahe
 
 logger = logging.getLogger(__name__)
 
-_QUEUE_MAX = 200  # cap so we never accumulate unbounded pending work
+_QUEUE_MAX = 200
 
 
 class ImageProcessingQueue:
+    """Producer/consumer queue: enqueue image_id → CLAHE in a thread pool."""
+
     def __init__(self) -> None:
         self._queue: asyncio.Queue[str] = asyncio.Queue(maxsize=_QUEUE_MAX)
-        self._seen: set[str] = set()  # deduplication: skip if already queued
+        self._seen: set[str] = set()
 
     async def enqueue(self, image_id: str) -> None:
-        """Add image_id to the processing queue (idempotent)."""
+        """Queue an image for CLAHE (skipped if already pending)."""
         if image_id in self._seen:
             return
         try:
@@ -32,7 +33,7 @@ class ImageProcessingQueue:
             logger.warning("Processing queue full (%d), dropping %s", _QUEUE_MAX, image_id)
 
     async def run(self) -> None:
-        """Long-running worker coroutine — call once from app lifespan."""
+        """Worker loop — started once from app lifespan."""
         logger.info("ImageProcessingQueue worker started")
         while True:
             image_id = await self._queue.get()
@@ -44,9 +45,8 @@ class ImageProcessingQueue:
                 self._queue.task_done()
                 self._seen.discard(image_id)
 
-    # ── CPU-bound work (runs in thread pool via asyncio.to_thread) ──
-
     def _process_sync(self, image_id: str) -> None:
+        """Load raw image from DB, apply CLAHE, save processed result."""
         db = SessionLocal()
         try:
             record = image_repository.get_by_image_id(db, image_id)

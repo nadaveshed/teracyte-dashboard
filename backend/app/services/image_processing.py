@@ -1,3 +1,5 @@
+"""OpenCV CLAHE — decode PNG, enhance contrast, re-encode to base64."""
+
 from __future__ import annotations
 
 import base64
@@ -11,9 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 def apply_clahe(image_base64: str) -> tuple[str, str]:
-    """Apply CLAHE to a base64-encoded PNG. Returns (processed_base64, "clahe").
-    Raises ValueError if the image cannot be decoded.
-    """
+    """Run CLAHE on a base64 PNG; return (processed_base64, "clahe")."""
     t0 = time.perf_counter()
 
     try:

@@ -1,3 +1,5 @@
+"""Async HTTP client for the hosted TeraCyte API (auth + image + results)."""
+
 from __future__ import annotations
 
 import logging
@@ -19,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 class TeracyteClientError(Exception):
-    """HTTP error from the TeraCyte API. Carries status_code for caller branching."""
+    """Raised when the upstream API returns an error or invalid JSON."""
 
     def __init__(self, status_code: int, detail: str):
         self.status_code = status_code
@@ -28,14 +30,14 @@ class TeracyteClientError(Exception):
 
 
 class TeracyteClient:
-    """Persistent async HTTP client — single shared instance with connection pooling."""
+    """Shared httpx client with connection pooling — one instance per app."""
 
     def __init__(self, base_url: Optional[str] = None):
         self.base_url = (base_url or settings.teracyte_base_url).rstrip("/")
         self._client: Optional[httpx.AsyncClient] = None
 
     async def start(self) -> None:
-        """Open the connection pool. Called once in app lifespan startup."""
+        """Create the connection pool (app startup)."""
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             timeout=httpx.Timeout(connect=5.0, read=30.0, write=10.0, pool=5.0),
@@ -49,39 +51,40 @@ class TeracyteClient:
         logger.info("TeracyteClient started — base_url=%s", self.base_url)
 
     async def stop(self) -> None:
-        """Drain and close the connection pool. Called on app shutdown."""
+        """Close the connection pool (app shutdown)."""
         if self._client:
             await self._client.aclose()
             self._client = None
             logger.info("TeracyteClient stopped")
 
-    # ── Auth endpoints ─────────────────────────────────────────────
-
     async def login(self, credentials: LoginRequest) -> TokenResponse:
+        """POST /api/auth/login — obtain JWT pair."""
         return await self._post("/api/auth/login", credentials.model_dump(), TokenResponse)
 
     async def refresh(self, payload: RefreshRequest) -> TokenResponse:
+        """POST /api/auth/refresh — renew access token."""
         return await self._post("/api/auth/refresh", payload.model_dump(), TokenResponse)
 
     async def get_me(self, access_token: str) -> UserResponse:
+        """GET /api/auth/me — current user profile."""
         return await self._get("/api/auth/me", UserResponse, access_token)
 
-    # ── Data endpoints ─────────────────────────────────────────────
-
     async def get_image(self, access_token: str) -> ImageResponse:
+        """GET /api/image — latest microscope PNG + image_id."""
         return await self._get("/api/image", ImageResponse, access_token)
 
     async def get_results(self, access_token: str) -> ResultsResponse:
+        """GET /api/results — metrics and histogram for the current image."""
         return await self._get("/api/results", ResultsResponse, access_token)
 
-    # ── Internal helpers ───────────────────────────────────────────
-
     def _client_or_raise(self) -> httpx.AsyncClient:
+        """Return the live client or raise if start() was not called."""
         if self._client is None:
             raise RuntimeError("TeracyteClient not initialised — call start() first")
         return self._client
 
     async def _get(self, path: str, model: type, access_token: str):
+        """Authenticated GET with Pydantic parsing."""
         response = await self._client_or_raise().get(
             path,
             headers={"Authorization": f"Bearer {access_token}"},
@@ -89,11 +92,12 @@ class TeracyteClient:
         return self._parse(response, model)
 
     async def _post(self, path: str, payload: dict, model: type):
+        """POST JSON body with Pydantic parsing."""
         response = await self._client_or_raise().post(path, json=payload)
         return self._parse(response, model)
 
     def _parse(self, response: httpx.Response, model: type):
-        """Raise TeracyteClientError on 4xx/5xx or invalid payload."""
+        """Map response to a Pydantic model; raise TeracyteClientError on failure."""
         if response.status_code >= 400:
             detail = response.text
             try:
@@ -104,7 +108,6 @@ class TeracyteClient:
         try:
             return model.model_validate(response.json())
         except Exception as exc:
-            # Upstream returned malformed/incomplete JSON — treat as transient 502.
             logger.warning("Upstream payload validation failed for %s: %s", model.__name__, exc)
             raise TeracyteClientError(502, f"Invalid upstream payload: {exc}") from exc
 

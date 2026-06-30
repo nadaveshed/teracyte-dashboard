@@ -1,3 +1,5 @@
+"""SQLite access for image_records."""
+
 from __future__ import annotations
 
 import json
@@ -19,7 +21,7 @@ def save_image_result(
     image: ImageResponse,
     results: ResultsResponse,
 ) -> ImageRecord | None:
-    """INSERT OR IGNORE — atomic, single round-trip. Returns None if image_id already exists."""
+    """Save a new snapshot; skip if image_id already exists."""
     stmt = (
         sqlite_insert(ImageRecord)
         .values(
@@ -48,7 +50,7 @@ def save_image_result(
 
 
 def save_processed(db: Session, image_id: str, processed_b64: str) -> None:
-    """Persist the CLAHE-processed base64 for a previously saved record."""
+    """Store the CLAHE-processed image for an existing record."""
     try:
         updated = db.query(ImageRecord).filter(ImageRecord.image_id == image_id).update(
             {"processed_image_base64": processed_b64}
@@ -65,7 +67,7 @@ def save_processed(db: Session, image_id: str, processed_b64: str) -> None:
 
 
 def list_history(db: Session, limit: int = 50, offset: int = 0) -> HistoryPage:
-    """Return paginated records newest-first. histogram excluded from list view to save bandwidth."""
+    """Return paginated history (metrics only, no image/histogram blobs)."""
     total: int = db.query(func.count(ImageRecord.id)).scalar() or 0
     rows = (
         db.query(
@@ -89,7 +91,7 @@ def list_history(db: Session, limit: int = 50, offset: int = 0) -> HistoryPage:
             intensity_average=row.intensity_average,
             focus_score=row.focus_score,
             classification_label=row.classification_label,
-            histogram=[],  # not needed in the list view
+            histogram=[],
         )
         for row in rows
     ]
@@ -97,7 +99,7 @@ def list_history(db: Session, limit: int = 50, offset: int = 0) -> HistoryPage:
 
 
 def get_stats(db: Session) -> StatsResponse:
-    """Compute aggregated statistics using SQL aggregates (O(1) memory)."""
+    """Return totals, averages, and per-classification counts."""
     total: int = db.query(func.count(ImageRecord.id)).scalar() or 0
     if total == 0:
         return StatsResponse(
@@ -127,5 +129,5 @@ def get_stats(db: Session) -> StatsResponse:
 
 
 def get_by_image_id(db: Session, image_id: str) -> ImageRecord | None:
-    """Fetch a single record by its image_id (uses index)."""
+    """Look up one record by image_id."""
     return db.query(ImageRecord).filter(ImageRecord.image_id == image_id).first()
