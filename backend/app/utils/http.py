@@ -13,6 +13,19 @@ logger = logging.getLogger(__name__)
 _EXPECTED_TRANSIENT_CODES = {502, 503, 504}
 
 
+def _sanitize_upstream_detail(status_code: int, detail: str) -> str:
+    """Replace Cloud Run HTML error pages with a readable message."""
+    lowered = detail.lower()
+    if "<html" in lowered or "404 page not found" in lowered or "error: page not found" in lowered:
+        if status_code == 404:
+            return (
+                "TeraCyte API not found — the assignment server may be offline or "
+                "TERACYTE_BASE_URL in backend/.env may be wrong."
+            )
+        return f"TeraCyte API returned HTTP {status_code} (HTML error page)."
+    return detail
+
+
 def extract_bearer(authorization: Optional[str]) -> str:
     """Extract the raw token from an 'Authorization: Bearer <token>' header.
 
@@ -34,4 +47,4 @@ def handle_client_error(exc: TeracyteClientError) -> HTTPException:
         logger.warning("Upstream forbidden — status=403 detail=%s", exc.detail)
     else:
         logger.warning("Upstream error %s: %s", exc.status_code, exc.detail)
-    return HTTPException(status_code=exc.status_code, detail=exc.detail)
+    return HTTPException(status_code=exc.status_code, detail=_sanitize_upstream_detail(exc.status_code, exc.detail))
